@@ -135,7 +135,9 @@ class OfficeBot(discord.Client):
                 contents=f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:",
                 config=types.GenerateContentConfig(
                     system_instruction=self.config["prompt"],
-                    max_output_tokens=600,
+                    max_output_tokens=2048,
+              thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    
                 ),
             )
             reply_text = response.text[:1900]

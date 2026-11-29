@@ -108,7 +108,6 @@ async def generate_with_fallback(prompt_text: str, system_prompt: str) -> str:
                     config=types.GenerateContentConfig(
                         system_instruction=system_prompt,
                         max_output_tokens=2048,
-                        thinking_config=types.ThinkingConfig(thinking_budget=0),
                     ),
                 )
                 if response and response.text:
@@ -229,4 +228,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-                

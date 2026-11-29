@@ -6,13 +6,14 @@ import discord
 from discord.ext import tasks
 from google import genai
 from google.genai import types
+from aiohttp import web
 
 # Gemini AI Setup
 ai_client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
 IST = pytz.timezone("Asia/Kolkata")
 
-# Paanchon Bots ki Details aur Unke Kaam (System Prompts)
+# Paanchon Bots ki Details aur Unke Kaam
 BOT_CONFIGS = {
     "architect": {
         "token": os.environ["TOKEN_ARCHITECT"],
@@ -62,11 +63,11 @@ BOT_CONFIGS = {
 }
 
 ALL_BOT_IDS = {cfg["id"] for cfg in BOT_CONFIGS.values()}
-turn_counter = 0  # Infinite loop rokne ke liye safety counter
+turn_counter = 0
 
 def is_office_hours():
     now = datetime.now(IST)
-    return 9 <= now.hour < 17  # Subah 9:00 AM se Shaam 5:00 PM (17:00) tak
+    return 9 <= now.hour < 17
 
 class OfficeBot(discord.Client):
     def __init__(self, role_key, config):
@@ -77,7 +78,7 @@ class OfficeBot(discord.Client):
         self.config = config
 
     async def on_ready(self):
-        print(f"{self.role_key.upper()} online hai!")
+        print(f"{self.role_key.upper()} online hai!", flush=True)
         if self.role_key == "architect" and not self.office_bell.is_running():
             self.office_bell.start()
 
@@ -108,23 +109,20 @@ class OfficeBot(discord.Client):
         is_human = message.author.id not in ALL_BOT_IDS
         is_mentioned = f"<@{self.config['id']}>" in message.content
 
-        # Agar insaan ne message bheja toh Architect shuru karega
         if is_human:
             turn_counter = 0
             if self.role_key != "architect":
                 return
         else:
-            # Agar kisi bot ne tag kiya hai toh hi agla bot bolega
             if not is_mentioned:
                 return
-            if turn_counter >= 10:  # Ek task par max 10 messages ki limit
+            if turn_counter >= 10:
                 if self.role_key == "qa":
                     await message.channel.send("⏸️ **Manager Note:** Is feature par 10 rounds ki charcha poori ho gayi hai. Agla command dein.")
                 return
 
         turn_counter += 1
         async with message.channel.typing():
-            # Pichhle 6 messages ka context padhna
             history = []
             async for msg in message.channel.history(limit=6):
                 history.append(f"{msg.author.display_name}: {msg.content}")
@@ -141,13 +139,27 @@ class OfficeBot(discord.Client):
                 ),
             )
             reply_text = response.text[:1900]
-            await asyncio.sleep(3)  # Real office jaisa natural pause
+            await asyncio.sleep(3)
             await message.channel.send(reply_text)
 
+# Render ke liye Port kholne wala chhota Web Server
+async def health_check(request):
+    return web.Response(text="AI Office Team is Live!")
+
+async def start_web_server():
+    app = web.Application()
+    app.router.add_get("/", health_check)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get("PORT", 10000))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    print(f"Web server port {port} par chal raha hai", flush=True)
+
 async def main():
+    await start_web_server()
     bots = [OfficeBot(key, cfg) for key, cfg in BOT_CONFIGS.items()]
     await asyncio.gather(*(bot.start(bot.config["token"]) for bot in bots))
 
 if __name__ == "__main__":
     asyncio.run(main())
-

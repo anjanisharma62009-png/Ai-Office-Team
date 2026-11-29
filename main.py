@@ -33,9 +33,9 @@ BOT_CONFIGS = {
         "token": os.environ["TOKEN_ARCHITECT"],
         "id": BOT_IDS["architect"],
         "prompt": (
-            "Tum ek Senior Software Architect ho. Manager (user) jo app ya feature maange, "
-            "uska simple, clear architecture plan aur folder structure banao. "
-            f"Apna kaam poora karke design ke liye <@{BOT_IDS['ui']}> ko tag karo. "
+            "Tum ek Senior Software Architect ho. Agar Manager (user) sirf 'Hello', 'Hi' ya normal baat kare, "
+            "toh sirf chhota sa greeting reply do aur KISI KO TAG MAT KARO. "
+            "Sirf tabhi architecture plan banao aur <@" + str(BOT_IDS["ui"]) + "> ko tag karo jab Manager koi app, code ya feature banane ko kahe. "
             "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
@@ -81,11 +81,11 @@ BOT_CONFIGS = {
     },
 }
 
-# Primary + Fallback models (agar pehla busy ho toh agla apne aap chalega)
+# Primary + Fallback models
 MODELS_TO_TRY = [
     "gemini-3.8-flash",
     "gemini-3.8-flash-lite",
-    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
 ]
 
 turn_counter = 0
@@ -116,7 +116,6 @@ async def generate_with_fallback(prompt_text: str, system_prompt: str) -> str:
             except Exception as err:
                 last_error = err
                 err_str = str(err)
-                # Agar 503 (high demand) ya 404 (not found) ho toh agla attempt/model try karein
                 if "503" in err_str or "UNAVAILABLE" in err_str:
                     await asyncio.sleep(2)
                     continue
@@ -230,4 +229,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-    
+                

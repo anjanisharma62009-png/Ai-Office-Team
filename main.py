@@ -81,12 +81,51 @@ BOT_CONFIGS = {
     },
 }
 
+# Primary + Fallback models (agar pehla busy ho toh agla apne aap chalega)
+MODELS_TO_TRY = [
+    "gemini-3.8-flash",
+    "gemini-3.8-flash-lite",
+    "gemini-2.5-flash-lite",
+]
+
 turn_counter = 0
 
 
 def is_office_hours() -> bool:
     now = datetime.now(IST)
     return 9 <= now.hour < 17
+
+
+async def generate_with_fallback(prompt_text: str, system_prompt: str) -> str:
+    last_error = None
+    for model_name in MODELS_TO_TRY:
+        for attempt in range(2):
+            try:
+                response = await asyncio.to_thread(
+                    ai_client.models.generate_content,
+                    model=model_name,
+                    contents=prompt_text,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        max_output_tokens=2048,
+                        thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    ),
+                )
+                if response and response.text:
+                    return response.text
+            except Exception as err:
+                last_error = err
+                err_str = str(err)
+                # Agar 503 (high demand) ya 404 (not found) ho toh agla attempt/model try karein
+                if "503" in err_str or "UNAVAILABLE" in err_str:
+                    await asyncio.sleep(2)
+                    continue
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    break
+                raise
+    if last_error:
+        raise last_error
+    return "⚠️ Model ne khali jawab bheja hai."
 
 
 class OfficeBot(discord.Client):
@@ -152,19 +191,8 @@ class OfficeBot(discord.Client):
                 history.reverse()
                 chat_context = "\n".join(history)
 
-                response = await asyncio.to_thread(
-                    ai_client.models.generate_content,
-                    model="gemini-3.8-flash",
-                    contents=f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:",
-                    config=types.GenerateContentConfig(
-                        system_instruction=self.config["prompt"],
-                        max_output_tokens=2048,
-                        thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    ),
-                )
-
-                raw_text = response.text if response and response.text else "⚠️ Gemini ne khali jawab bheja hai."
-                print(f"[{self.role_key.upper()}] Response length: {len(raw_text)}", flush=True)
+                prompt_text = f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:"
+                raw_text = await generate_with_fallback(prompt_text, self.config["prompt"])
                 reply_text = raw_text[:1900]
                 await asyncio.sleep(2)
                 await message.channel.send(reply_text)
@@ -202,4 +230,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-
+    

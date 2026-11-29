@@ -1,76 +1,96 @@
 import os
 import asyncio
-from datetime import datetime
-import pytz
+import traceback
+from datetime import datetime, timezone, timedelta
 import discord
 from discord.ext import tasks
+from aiohttp import web
 from google import genai
 from google.genai import types
-from aiohttp import web
 
-# Gemini AI Setup
-ai_client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+# 1. Environment Variables
 CHANNEL_ID = int(os.environ["CHANNEL_ID"])
-IST = pytz.timezone("Asia/Kolkata")
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 
-# Paanchon Bots ki Details aur Unke Kaam
+ai_client = genai.Client(api_key=GEMINI_API_KEY)
+
+# IST Timezone (UTC +5:30)
+IST = timezone(timedelta(hours=5, minutes=30))
+
+# 2. Sabhi 5 Bots ki IDs
+BOT_IDS = {
+    "architect": int(os.environ["ID_ARCHITECT"]),
+    "ui": int(os.environ["ID_UI"]),
+    "frontend": int(os.environ["ID_FRONTEND"]),
+    "media": int(os.environ["ID_MEDIA"]),
+    "qa": int(os.environ["ID_QA"]),
+}
+ALL_BOT_IDS = set(BOT_IDS.values())
+
+# 3. Roles & System Prompts
 BOT_CONFIGS = {
     "architect": {
         "token": os.environ["TOKEN_ARCHITECT"],
-        "id": int(os.environ["ID_ARCHITECT"]),
+        "id": BOT_IDS["architect"],
         "prompt": (
-            "Tum Editing App team ke Product Architect ho. Manager (insaan) jo feature bataye, "
-            "uska chhota aur clear technical plan banao. Kaam aage badhane ke liye apne jawab ke "
-            f"aakhir mein UI Designer ko tag karo is tarah: <@{os.environ['ID_UI']}>. Jawab chhota aur point-to-point rakho."
+            "Tum ek Senior Software Architect ho. Manager (user) jo app ya feature maange, "
+            "uska simple, clear architecture plan aur folder structure banao. "
+            f"Apna kaam poora karke design ke liye <@{BOT_IDS['ui']}> ko tag karo. "
+            "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
     "ui": {
         "token": os.environ["TOKEN_UI"],
-        "id": int(os.environ["ID_UI"]),
+        "id": BOT_IDS["ui"],
         "prompt": (
-            "Tum UI/UX Designer ho. Architect ka plan padhkar Editing App ki screen, buttons aur colors ka "
-            "design batao. Phir coding shuru karne ke liye apne jawab ke aakhir mein Frontend Dev ko tag karo "
-            f"is tarah: <@{os.environ['ID_FRONTEND']}>. Jawab chhota rakho."
+            "Tum ek Creative UI/UX Designer ho. Architect ke plan ke hisaab se screen layout, "
+            "color palette, buttons aur user flow design karo. "
+            f"Design samjhane ke baad code likhne ke liye <@{BOT_IDS['frontend']}> ko tag karo. "
+            "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
     "frontend": {
         "token": os.environ["TOKEN_FRONTEND"],
-        "id": int(os.environ["ID_FRONTEND"]),
+        "id": BOT_IDS["frontend"],
         "prompt": (
-            "Tum Frontend Developer ho. UI Design ke hisab se app screen ka clean code ya structure likho. "
-            "Video editing features jodne ke liye jawab ke aakhir mein Media Dev ko tag karo "
-            f"is tarah: <@{os.environ['ID_MEDIA']}>."
+            "Tum ek Expert Frontend Web Developer (HTML5, CSS3, Vanilla JS) ho. "
+            "UI Designer ke layout ke mutabik clean aur responsive frontend code likho. "
+            f"Frontend ke baad video/audio processing logic ke liye <@{BOT_IDS['media']}> ko tag karo. "
+            "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
     "media": {
         "token": os.environ["TOKEN_MEDIA"],
-        "id": int(os.environ["ID_MEDIA"]),
+        "id": BOT_IDS["media"],
         "prompt": (
-            "Tum Media Engine Developer ho. Video trim, filters, audio sync aur export ka logic/code likho. "
-            "Testing ke liye jawab ke aakhir mein QA Tester ko tag karo "
-            f"is tarah: <@{os.environ['ID_QA']}>."
+            "Tum ek Media & Web Audio/Video Processing Specialist (HTML5 Canvas, Web Audio API, FFmpeg.wasm) ho. "
+            "Video trimming, filters, speed control aur audio mixing ka JavaScript logic likho. "
+            f"Apna kaam poora karke testing ke liye <@{BOT_IDS['qa']}> ko tag karo. "
+            "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
     "qa": {
         "token": os.environ["TOKEN_QA"],
-        "id": int(os.environ["ID_QA"]),
+        "id": BOT_IDS["qa"],
         "prompt": (
-            "Tum QA Tester ho. Pichhle codes mein bugs ya kamiyan check karo. Agar koi galti hai toh "
-            f"<@{os.environ['ID_FRONTEND']}> ya <@{os.environ['ID_MEDIA']}> ko tag karke sudharne ko bolo. "
-            "Agar sab sahi hai toh kisi bot ko tag mat karo aur Manager ko final report dekar kaam khatam karo."
+            "Tum ek Strict QA Tester & Code Reviewer ho. Pichhle messages mein bane architecture, UI aur code mein "
+            "potential bugs, edge cases aur improvements batao. Agar sab sahi lage toh final summary Manager ko do. "
+            "Agar fix zaroori ho toh <@" + str(BOT_IDS["architect"]) + "> ko tag karo. "
+            "Jawab Hinglish mein aur concise (max 1500 characters) rakho."
         ),
     },
 }
 
-ALL_BOT_IDS = {cfg["id"] for cfg in BOT_CONFIGS.values()}
 turn_counter = 0
 
-def is_office_hours():
+
+def is_office_hours() -> bool:
     now = datetime.now(IST)
     return 9 <= now.hour < 17
 
+
 class OfficeBot(discord.Client):
-    def __init__(self, role_key, config):
+    def __init__(self, role_key: str, config: dict):
         intents = discord.Intents.default()
         intents.message_content = True
         super().__init__(intents=intents)
@@ -90,7 +110,7 @@ class OfficeBot(discord.Client):
             return
         if now.hour == 9 and now.minute == 0:
             await channel.send(
-                f"🌅 **Good Morning Team!** Subah ke 9 baj gaye hain. Kal ke pending tasks aur Manager ke ideas par kaam shuru karein! <@{os.environ['ID_UI']}>"
+                "☀️ **Good Morning Team!** Subah ke 9 baj gaye hain. Kal ke pending tasks aur Manager ke ideas par kaam shuru karein!"
             )
         elif now.hour == 17 and now.minute == 0:
             await channel.send(
@@ -118,35 +138,50 @@ class OfficeBot(discord.Client):
                 return
             if turn_counter >= 10:
                 if self.role_key == "qa":
-                    await message.channel.send("⏸️ **Manager Note:** Is feature par 10 rounds ki charcha poori ho gayi hai. Agla command dein.")
+                    await message.channel.send(
+                        "🛑 **Manager Note:** Is feature par 10 rounds ki charcha poori ho gayi hai. Agla command dein!"
+                    )
                 return
 
         turn_counter += 1
-        async with message.channel.typing():
-            history = []
-            async for msg in message.channel.history(limit=6):
-                history.append(f"{msg.author.display_name}: {msg.content}")
-            history.reverse()
-            chat_context = "\n".join(history)
+        try:
+            async with message.channel.typing():
+                history = []
+                async for msg in message.channel.history(limit=6):
+                    history.append(f"{msg.author.display_name}: {msg.content}")
+                history.reverse()
+                chat_context = "\n".join(history)
 
-            response = await asyncio.to_thread(
-                ai_client.models.generate_content,
-                model="gemini-2.5-flash",
-                contents=f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:",
-                config=types.GenerateContentConfig(
-                    system_instruction=self.config["prompt"],
-                    max_output_tokens=2048,
-              thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    
-                ),
-            )
-            reply_text = response.text[:1900]
-            await asyncio.sleep(3)
-            await message.channel.send(reply_text)
+                response = await asyncio.to_thread(
+                    ai_client.models.generate_content,
+                    model="gemini-2.5-flash",
+                    contents=f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:",
+                    config=types.GenerateContentConfig(
+                        system_instruction=self.config["prompt"],
+                        max_output_tokens=2048,
+                        thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    ),
+                )
+
+                raw_text = response.text if response and response.text else "⚠️ Gemini ne khali jawab bheja hai."
+                print(f"[{self.role_key.upper()}] Response length: {len(raw_text)}", flush=True)
+                reply_text = raw_text[:1900]
+                await asyncio.sleep(2)
+                await message.channel.send(reply_text)
+
+        except Exception as e:
+            err_msg = f"❌ **{self.role_key.upper()} Error:** `{type(e).__name__}: {str(e)[:300]}`"
+            print(traceback.format_exc(), flush=True)
+            try:
+                await message.channel.send(err_msg)
+            except Exception:
+                pass
+
 
 # Render ke liye Port kholne wala chhota Web Server
 async def health_check(request):
     return web.Response(text="AI Office Team is Live!")
+
 
 async def start_web_server():
     app = web.Application()
@@ -158,10 +193,13 @@ async def start_web_server():
     await site.start()
     print(f"Web server port {port} par chal raha hai", flush=True)
 
+
 async def main():
     await start_web_server()
     bots = [OfficeBot(key, cfg) for key, cfg in BOT_CONFIGS.items()]
     await asyncio.gather(*(bot.start(bot.config["token"]) for bot in bots))
 
+
 if __name__ == "__main__":
     asyncio.run(main())
+

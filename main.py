@@ -132,9 +132,15 @@ async def generate_with_fallback(prompt_text: str, system_prompt: str) -> str:
             except Exception as err:
                 last_error = err
                 err_str = str(err)
-                if "503" in err_str or "UNAVAILABLE" in err_str:
-                    await asyncio.sleep(2)
+                # Rate limit (429) aane par 15 second ruk kar retry karein ya agla model try karein
+                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
+                    await asyncio.sleep(15)
                     continue
+                # High demand (503) aane par 3 second ruk kar retry karein
+                if "503" in err_str or "UNAVAILABLE" in err_str:
+                    await asyncio.sleep(3)
+                    continue
+                # Model na milne (404) par agle backup model par jayein
                 if "404" in err_str or "NOT_FOUND" in err_str:
                     break
                 raise
@@ -172,7 +178,6 @@ class OfficeBot(discord.Client):
             await asyncio.sleep(self.order_delay)
             await channel.send(self.config["morning_msg"])
 
-            # Sabke Good Morning ke baad Architect raat ke pending messages padh kar kaam shuru karega
             if self.role_key == "architect":
                 await asyncio.sleep(6)
                 await self.check_overnight_messages(channel)
@@ -207,117 +212,5 @@ class OfficeBot(discord.Client):
 
     async def on_message(self, message):
         global turn_counter, stop_requested, overtime_active
-        if message.channel.id != CHANNEL_ID:
-            return
-        if message.author.id == self.config["id"]:
-            return
-
-        is_human = message.author.id not in ALL_BOT_IDS
-        msg_lower = message.content.lower().strip()
-
-        # 1. Manager ke Special Commands (Ruk jao / Overtime)
-        if is_human:
-            # STOP Command
-            if any(word in msg_lower for word in ["ruk jao", "ruko", "stop", "band karo"]):
-                stop_requested = True
-                if self.role_key == "architect":
-                    await message.channel.send(
-                        f"🛑 Ji {MANAGER_TAG}, poori team ne kaam wahin rok diya hai. Agle aadesh ka intezar hai!"
-                    )
-                return
-
-            # OVERTIME Command
-            if "overtime" in msg_lower or "over time" in msg_lower:
-                overtime_active = True
-                stop_requested = False
-                if self.role_key == "architect":
-                    await message.channel.send(
-                        f"⚡ Ji {MANAGER_TAG}, **Overtime Mode ON** ho gaya hai! Poori team ab kaam karne ke liye ready hai. Bataiye kya karna hai?"
-                    )
-                return
-
-            # Overtime band karne ka command
-            if "overtime off" in msg_lower or "chhutti" in msg_lower:
-                overtime_active = False
-                stop_requested = True
-                if self.role_key == "architect":
-                    await message.channel.send(
-                        f"🌇 Ji {MANAGER_TAG}, overtime khatam. Poori team ab off-duty ja rahi hai!"
-                    )
-                return
-
-        # Agar office band hai aur overtime bhi ON nahi hai toh kuch mat bolo (subah 9 AM par padhenge)
-        if not is_office_active():
-            return
-
-        # Agar Manager ne 'ruk jao' bola hai aur naya kaam nahi diya toh bots chup rahein
-        if is_human:
-            stop_requested = False
-            turn_counter = 0
-            if self.role_key != "architect":
-                return
-        else:
-            if stop_requested:
-                return
-            is_mentioned = f"<@{self.config['id']}>" in message.content
-            if not is_mentioned:
-                return
-            if turn_counter >= 10:
-                if self.role_key == "qa":
-                    await message.channel.send(
-                        f"🛑 {MANAGER_TAG} Is task par 10 rounds ki charcha poori ho gayi hai. Aage badhne ke liye naya command dein!"
-                    )
-                return
-
-        turn_counter += 1
-        try:
-            async with message.channel.typing():
-                history = []
-                async for msg in message.channel.history(limit=8):
-                    history.append(f"{msg.author.display_name}: {msg.content}")
-                history.reverse()
-                chat_context = "\n".join(history)
-
-                prompt_text = f"Recent Office Chat:\n{chat_context}\n\nAb tumhari baari hai, apna kaam karo:"
-                raw_text = await generate_with_fallback(prompt_text, self.config["prompt"])
-
-                if stop_requested:
-                    return
-
-                reply_text = raw_text[:1900]
-                await asyncio.sleep(2)
-                await message.channel.send(reply_text)
-
-        except Exception as e:
-            err_msg = f"❌ **{self.role_key.upper()} Error:** `{type(e).__name__}: {str(e)[:300]}`"
-            print(traceback.format_exc(), flush=True)
-            try:
-                await message.channel.send(err_msg)
-            except Exception:
-                pass
-
-
-# Render ke liye Port kholne wala chhota Web Server
-async def health_check(request):
-    return web.Response(text="AI Office Team is Live!")
-
-
-async def start_web_server():
-    app = web.Application()
-    app.router.add_get("/", health_check)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    port = int(os.environ.get("PORT", 10000))
-    site = web.TCPSite(runner, "0.0.0.0", port)
-    await site.start()
-    print(f"Web server port {port} par chal raha hai", flush=True)
-
-
-async def main():
-    await start_web_server()
-    bots = [OfficeBot(key, cfg) for key, cfg in BOT_CONFIGS.items()]
-    await asyncio.gather(*(bot.start(bot.config["token"]) for bot in bots))
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+        if
+        
